@@ -5,7 +5,7 @@ server over the vault, a handful of vault helper scripts, and a Home Manager
 module that wires them up. The pack contains no vault content; the vault is a
 separate directory that you point the module at.
 
-License: not yet chosen.
+License: MIT (see `LICENSE`).
 
 ## Outputs
 
