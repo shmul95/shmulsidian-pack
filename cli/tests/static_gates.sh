@@ -135,9 +135,8 @@ case_destructive_control() {
     'trap '"'"'rm -rf -- "$dst"'"'"' EXIT'; do
     c=$(plant "$SHMULSIDIAN_SH" "$v")
     if [ "$v" = "$WL_TRAP" ]; then
-      # one whitelisted line alone is fine; a second copy must fail
-      gate_destructive "$c" || return 1
-      c=$(plant "$c" "$v")
+      # the real source already carries the one whitelisted line: a second must fail
+      gate_destructive "$SHMULSIDIAN_SH" || return 1
     fi
     ! gate_destructive "$c" || return 1
   done

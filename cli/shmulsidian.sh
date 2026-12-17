@@ -4,6 +4,9 @@ set -euo pipefail
 
 VERSION="0.1.0"
 
+tmp=""
+trap 'rm -rf -- "$tmp"' EXIT
+
 usage() {
   cat <<'USAGE'
 Usage:
@@ -224,6 +227,198 @@ classify_att() { # rel sha
   plan_add att conflict "$r" "$land"
 }
 
+# The link filter. Per line, linear-time patterns (no nested quantifiers,
+# bracket characters excluded from the classes). Resolution only consults the
+# map file (the pre-built list of real src files); no path is built from link
+# text. Stdout: one `R` per rewritten link, `U<TAB>target` per unresolved one.
+rewrite_prog() {
+  cat <<'PERL'
+use strict;
+use warnings;
+my ($mapf, $note, $inf, $outf) = @ARGV;
+my (%dst, %kind, %bybase);
+open(my $M, '<:raw', $mapf) or die "map: $!";
+while (my $l = <$M>) {
+  chomp $l;
+  my ($k, $s, $d) = split /\t/, $l, 3;
+  next unless defined $d;
+  $kind{$s} = $k;
+  $dst{$s} = $d;
+  (my $b = $s) =~ s{.*/}{}s;
+  push @{ $bybase{$b} }, $s;
+}
+close $M;
+my $dir = '';
+if ($note =~ m{^(.*)/}s) { $dir = $1; }
+my $scheme = qr/^[A-Za-z][A-Za-z0-9+.-]*:/;
+my @stats;
+
+sub pick {
+  my @c = sort { length($a) <=> length($b) or $a cmp $b } @_;
+  return $c[0];
+}
+
+sub resolve {
+  my ($name, $md) = @_;
+  return undef if $name eq '';
+  return undef if $name =~ m{^/};
+  $name =~ s{^(?:\./)+}{};
+  return undef if $name eq '';
+  for my $c (split m{/}, $name, -1) { return undef if $c eq '..'; }
+  if ($name =~ m{/}) {
+    my @try = ($name);
+    unshift @try, "$dir/$name" if $md && $dir ne '';
+    for my $p (@try) {
+      for my $q ($p, "$p.md") { return $q if exists $kind{$q}; }
+    }
+    return undef;
+  }
+  if ($md && $dir ne '') {
+    for my $q ("$dir/$name", "$dir/$name.md") { return $q if exists $kind{$q}; }
+  }
+  my @c;
+  for my $n ($name, "$name.md") { push @c, @{ $bybase{$n} || [] }; }
+  return @c ? pick(@c) : undef;
+}
+
+sub enc {
+  my ($s) = @_;
+  $s =~ s/([ %()<>#])/sprintf('%%%02X', ord($1))/ge;
+  return $s;
+}
+
+sub newtext {
+  my ($orig, $s, $md) = @_;
+  my $d = $dst{$s};
+  if ($kind{$s} eq 'note') {
+    return $orig if $d eq $s;
+    (my $b = $d) =~ s{.*/}{}s;
+    $b =~ s/\.md\z// unless $orig =~ /\.md\z/;
+    $b = enc($b) if $md;
+    (my $pre = $orig) =~ s{[^/]*\z}{};
+    return $pre . $b;
+  }
+  return enc($d) if $md;
+  (my $b = $d) =~ s{.*/}{}s;
+  return $b;
+}
+
+sub wiki {
+  my ($t, $rest) = @_;
+  my $orig = "[[$t$rest]]";
+  return $orig if $t eq '';
+  my $s = resolve($t, 0);
+  if (!defined $s) {
+    push @stats, "U\t$t" unless $t =~ $scheme;
+    return $orig;
+  }
+  my $n = newtext($t, $s, 0);
+  push @stats, 'R' if $n ne $t;
+  return "[[$n$rest]]";
+}
+
+sub mdl {
+  my ($txt, $p, $ti) = @_;
+  my $orig = "[$txt]($p$ti)";
+  return $orig if $p eq '' || $p =~ $scheme || $p =~ /^#/;
+  my ($name, $h) = ($p =~ /^([^#]*)(#.*)?\z/s);
+  $h = '' unless defined $h;
+  return $orig if $name eq '';
+  (my $dec = $name) =~ s/%([0-9A-Fa-f]{2})/chr(hex($1))/ge;
+  my $s = resolve($dec, 1);
+  if (!defined $s) {
+    push @stats, "U\t$p";
+    return $orig;
+  }
+  my $n = newtext($name, $s, 1);
+  push @stats, 'R' if $n ne $name;
+  return "[$txt]($n$h$ti)";
+}
+
+my $re = qr/\[\[([^\[\]|#\n]*+)((?:[#|][^\[\]\n]*+)?+)\]\]|\[([^\[\]\n]*+)\]\(([^()\s<>]*+)((?:[ \t]+"[^"\n]*+")?+)\)/;
+
+sub conv {
+  my ($seg) = @_;
+  $seg =~ s/$re/defined($1) ? wiki($1, $2) : mdl($3, $4, $5)/ge;
+  return $seg;
+}
+
+sub spans {
+  my ($s) = @_;
+  my @runs;
+  while ($s =~ /(`+)/g) { push @runs, [ $-[0], length($1) ]; }
+  my (@sp, $i);
+  $i = 0;
+  while ($i < @runs) {
+    my $k = $runs[$i][1];
+    my $j = $i + 1;
+    $j++ while $j < @runs && $runs[$j][1] != $k;
+    if ($j < @runs) {
+      push @sp, [ $runs[$i][0], $runs[$j][0] + $k ];
+      $i = $j + 1;
+    } else {
+      $i++;
+    }
+  }
+  return @sp;
+}
+
+open(my $IN, '<:raw', $inf) or die "in: $!";
+open(my $OUT, '>:raw', $outf) or die "out: $!";
+my ($fch, $flen, $close) = ('', 0, undef);
+while (defined(my $line = <$IN>)) {
+  if ($fch ne '') {
+    $fch = '' if $line =~ $close;
+    print $OUT $line;
+    next;
+  }
+  my $open;
+  if ($line =~ /^ {0,3}(`{3,})[^`\n]*\n?\z/ || $line =~ /^ {0,3}(~{3,})[^\n]*\n?\z/) {
+    $open = $1;
+  }
+  if (defined $open) {
+    $fch = substr($open, 0, 1);
+    $flen = length($open);
+    $close = qr/^ {0,3}\Q$fch\E{$flen,}[ \t]*\r?\n?\z/;
+    print $OUT $line;
+    next;
+  }
+  if (index($line, '[') < 0) {
+    print $OUT $line;
+    next;
+  }
+  my @sp = spans($line);
+  my ($pos, $res) = (0, '');
+  for my $sp (@sp) {
+    $res .= conv(substr($line, $pos, $sp->[0] - $pos));
+    $res .= substr($line, $sp->[0], $sp->[1] - $sp->[0]);
+    $pos = $sp->[1];
+  }
+  $res .= conv(substr($line, $pos));
+  print $OUT $res;
+}
+close $OUT or die "out: $!";
+print "$_\n" for @stats;
+PERL
+}
+
+# rewrite_note REL SRCFILE TMPOUT: filter SRCFILE into TMPOUT (always under
+# the CLI temp dir), stats on stdout.
+rewrite_note() {
+  perl -e "$(rewrite_prog)" -- "$tmp/map.tsv" "$1" "$2" "$3"
+}
+
+# Refuse to apply into a git work tree with uncommitted changes. Read-only:
+# --no-optional-locks keeps status from refreshing the index.
+check_clean_dst() {
+  command -v git >/dev/null 2>&1 || return 0
+  local inside st
+  inside=$(git -C "$DST" rev-parse --is-inside-work-tree 2>/dev/null || true)
+  [ "$inside" = true ] || return 0
+  st=$(git -C "$DST" --no-optional-locks status --porcelain -- .) || die "import: cannot read dst repository status"
+  [ -z "$st" ] || die "import: dst has uncommitted changes; commit or stash them first, or pass --allow-dirty"
+}
+
 cmd_import() {
   local apply=0 report="" ATTDIR=05_Attachments allow_dirty=0 srcarg="" dstarg=""
   while [ $# -gt 0 ]; do
@@ -267,13 +462,13 @@ cmd_import() {
         ;;
     esac
   done
-  : "$allow_dirty"
   [ -n "$srcarg" ] && [ -n "$dstarg" ] || usage_err "import: need <src-vault> <dst-vault>"
   ATTDIR=${ATTDIR%/}
   case "/$ATTDIR/" in
     // | */../* | */./*) usage_err "import: invalid --attachments: $ATTDIR" ;;
   esac
   case "$ATTDIR" in /*) usage_err "import: --attachments must be relative to dst" ;; esac
+  case "/$ATTDIR/" in /.obsidian/* | /.git/* | /.trash/*) usage_err "import: --attachments may not point into .obsidian, .git or .trash" ;; esac
   [ -d "$srcarg" ] || die "import: not a directory: $srcarg"
   [ -d "$dstarg" ] || die "import: not a directory: $dstarg"
   local SRC DST
@@ -290,6 +485,10 @@ cmd_import() {
     esac
     if [ -e "$report" ] || [ -L "$report" ]; then die "import: report file exists: $report"; fi
   fi
+
+  tmp=$(mktemp -d)
+  case "$tmp/" in "$SRC"/* | "$DST"/*) die "import: temp dir must be outside src and dst" ;; esac
+  if [ "$apply" -eq 1 ] && [ "$allow_dirty" -eq 0 ]; then check_clean_dst; fi
 
   local SRCNAME
   SRCNAME=$(basename -- "$SRC" | LC_ALL=C sed 's/[^A-Za-z0-9._-]/-/g')
@@ -330,16 +529,44 @@ cmd_import() {
     esac
   done < <(cd "$SRC" && LC_ALL=C find -P . \( -name .obsidian -o -name .git -o -name .trash \) -prune -o \( -type f -o -type l \) -print0 | LC_ALL=C sort -z)
 
-  if [ "$apply" -eq 1 ]; then
-    local i
+  {
     for i in "${!P_ST[@]}"; do
-      case "${P_ST[$i]}" in
-        new | conflict) safe_copy "$SRC/${P_SRC[$i]}" "$DST/${P_DST[$i]}" ;;
-      esac
+      printf '%s\t%s\t%s\n' "${P_KIND[$i]}" "${P_SRC[$i]}" "${P_DST[$i]}"
     done
-  fi
+  } >"$tmp/map.tsv"
 
-  local nn=0 ni=0 nc=0 an=0 ai=0 ac=0 i out="" mode=dry-run
+  local i s stats l n
+  local -a UNRES=()
+  local links=0
+  for i in "${!P_ST[@]}"; do
+    case "${P_KIND[$i]}:${P_ST[$i]}" in
+      att:new | att:conflict)
+        if [ "$apply" -eq 1 ]; then safe_copy "$SRC/${P_SRC[$i]}" "$DST/${P_DST[$i]}"; fi
+        ;;
+      note:new | note:conflict)
+        stats=$(rewrite_note "${P_SRC[$i]}" "$SRC/${P_SRC[$i]}" "$tmp/out") || die "import: link rewrite failed: ${P_SRC[$i]}"
+        n=0
+        while IFS= read -r l; do
+          case "$l" in
+            R) n=$((n + 1)) ;;
+            U$'\t'*) UNRES+=("${P_SRC[$i]}: ${l#U$'\t'}") ;;
+          esac
+        done <<<"$stats"
+        links=$((links + n))
+        if [ "$apply" -eq 1 ]; then
+          if [ "$n" -eq 0 ]; then
+            safe_copy "$SRC/${P_SRC[$i]}" "$DST/${P_DST[$i]}"
+          else
+            touch -r "$SRC/${P_SRC[$i]}" "$tmp/out"
+            chmod --reference="$SRC/${P_SRC[$i]}" "$tmp/out"
+            safe_copy "$tmp/out" "$DST/${P_DST[$i]}"
+          fi
+        fi
+        ;;
+    esac
+  done
+
+  local nn=0 ni=0 nc=0 an=0 ai=0 ac=0 out="" mode=dry-run
   [ "$apply" -eq 1 ] && mode=apply
   local details=""
   for i in "${!P_ST[@]}"; do
@@ -367,7 +594,9 @@ cmd_import() {
         ;;
     esac
   done
-  local s
+  for s in "${UNRES[@]+"${UNRES[@]}"}"; do
+    details+="  unresolved $s"$'\n'
+  done
   for s in "${SKIPS[@]+"${SKIPS[@]}"}"; do
     details+="  skipped $s"$'\n'
   done
@@ -380,8 +609,8 @@ conflict: $nc
 attachments new: $an
 attachments identical: $ai
 attachments conflict: $ac
-links rewritten: 0
-unresolved links: 0
+links rewritten: $links
+unresolved links: ${#UNRES[@]}
 skipped: ${#SKIPS[@]}
 $details"
   printf '%s' "$out"
