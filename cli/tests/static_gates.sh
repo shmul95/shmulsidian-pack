@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2016
 # Static gates as cases; each gate has a planted-violation control.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=cli/tests/_fixture.sh
@@ -114,6 +115,36 @@ CASE
   printf '# test: t.sh\n# expect: case_a\ns/#!\\/usr\\/bin\\/env bash/#!\\/bin\\/sh -e/;\n' >"$d/mutants/m.pl"
   out=$(SHMULSIDIAN_SH=$d/stub.sh bash "$HERE/mutants.sh" "$d" 2>&1) && rc=0 || rc=$?
   [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q '^SURVIVED:' || return 1
+}
+
+# gate_destructive FILE: no destructive command except one whitelisted trap.
+WL_TRAP='trap '"'"'rm -rf -- "$tmp"'"'"' EXIT'
+DESTR_RE='(^|[^[:alnum:]_])(rm|rmdir|mv|shred|truncate|unlink|install)( |$)|\\rm|command +rm|cp +(-[a-zA-Z]*f|--force)|cp .*--remove-destination|find .*-delete|perl +(-[0-9a-zA-Z]*i)|sed +(-[a-zA-Z]*i|--in-place)|ln +-[a-zA-Z]*f'
+gate_destructive() {
+  local body wl
+  body=$(grep -v '^ *#' "$1" || true)
+  wl=$(printf '%s\n' "$body" | grep -cxF -- "$WL_TRAP" || true)
+  [ "$wl" -le 1 ] || return 1
+  ! { printf '%s\n' "$body" | grep -vxF -- "$WL_TRAP" | grep -E "$DESTR_RE" >/dev/null; }
+}
+case_destructive_real() { gate_destructive "$SHMULSIDIAN_SH"; }
+case_destructive_control() {
+  local v c
+  for v in 'rm x' '\rm x' 'mv a b' 'cp -f a b' 'cp --remove-destination a b' 'find . -delete' \
+    'unlink x' 'perl -pi -e s/a/b/ f' 'sed -i s/a/b/ f' "$WL_TRAP" \
+    'trap '"'"'rm -rf -- "$dst"'"'"' EXIT'; do
+    c=$(plant "$SHMULSIDIAN_SH" "$v")
+    if [ "$v" = "$WL_TRAP" ]; then
+      # one whitelisted line alone is fine; a second copy must fail
+      gate_destructive "$c" || return 1
+      c=$(plant "$c" "$v")
+    fi
+    ! gate_destructive "$c" || return 1
+  done
+  # positive control: a file with exactly one whitelisted line passes
+  c=$(mktemp "$T/plant.XXXXXX")
+  printf 'tmp=$(mktemp -d)\n%s\necho ok\n' "$WL_TRAP" >"$c"
+  gate_destructive "$c" || return 1
 }
 
 run_cases
