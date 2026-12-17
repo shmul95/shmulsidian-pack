@@ -28,7 +28,7 @@ in {
       type = lib.types.package;
       default = shmulsidian.packages.${system}.default;
       defaultText = lib.literalExpression "shmulsidian.packages.\${system}.default";
-      description = "The shmulsidian vault utility scripts package.";
+      description = "The shmulsidian package: vault utility scripts (bin/shmulsidian-*) plus the shmulsidian CLI (bin/shmulsidian).";
     };
 
     mcpPackage = lib.mkOption {

@@ -12,7 +12,7 @@ GIT_RE="git( +(-C +[^ ]+|--git-dir[= ][^ ]+|--work-tree[= ][^ ]+|-c +[^ ]+|--no-
 gate_git_write() {
   ! { grep -v '^ *#' "$1" | grep -E "$GIT_RE" >/dev/null; }
 }
-gate_no_python() {
+gate_no_py() {
   ! { grep -v '^ *#' "$1" | grep -E 'pyth[o]n' >/dev/null; }
 }
 
@@ -26,7 +26,7 @@ plant() {
 }
 
 case_git_write_real() { gate_git_write "$SHMULSIDIAN_SH"; }
-case_no_python_real() { gate_no_python "$SHMULSIDIAN_SH"; }
+case_no_py_real() { gate_no_py "$SHMULSIDIAN_SH"; }
 
 case_git_write_control() {
   local v c
@@ -40,10 +40,10 @@ case_git_write_control() {
   gate_git_write "$c" || return 1
 }
 
-case_no_python_control() {
+case_no_py_control() {
   local c
   c=$(plant "$SHMULSIDIAN_SH" 'pyth''on3 -c x')
-  ! gate_no_python "$c" || return 1
+  ! gate_no_py "$c" || return 1
 }
 
 # live-vault path gate over cli/ (minus this file and the fixture).

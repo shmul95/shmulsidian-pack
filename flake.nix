@@ -44,10 +44,18 @@
             { name = "fix-renamed-links";       src = ./.scripts/fix-renamed-links.js;       deps = [ pkgs.nodejs ]; }
           ];
 
+          cli = pkgs.writeShellApplication {
+            name = "shmulsidian";
+            runtimeInputs = with pkgs; [ coreutils findutils gnugrep gnused git jq perl ];
+            text = builtins.readFile ./cli/shmulsidian.sh;
+          };
+
         in {
+          shmulsidian-cli = cli;
+
           default = pkgs.symlinkJoin {
             name = "shmulsidian-scripts";
-            paths = map wrapScript scripts;
+            paths = (map wrapScript scripts) ++ [ cli ];
           };
         } // nixpkgs.lib.optionalAttrs (builtins.elem system mcpSystems) {
 

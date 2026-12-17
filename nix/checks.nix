@@ -144,6 +144,7 @@ let
           ++ opt (!hasMcp && attrs ? ${a}) "packages.${system}.${a} must be absent (fastembed badPlatforms)")
           [ "vault-mcp" "mcp-config" ];
     in
+    import ./cli-checks.nix { inherit lib pkgs self system; } //
     (lib.optionalAttrs hasMcp {
       shmulsidian-mcp-handshake = pkgs.runCommand "shmulsidian-mcp-handshake"
         { nativeBuildInputs = [ pkgs.jq pkgs.python3 ]; } ''
@@ -203,12 +204,12 @@ let
         ++ opt (!(builtins.isFunction (import ../home-manager.nix { shmulsidian = self; }))) "relative hosts call form failed"
         ++ opt (!(builtins.isFunction (import "${self}/home-manager.nix" { shmulsidian = self; }))) "store hosts call form failed"
         ++ opt (optNamesOf (import "${self}/home-manager.nix" { shmulsidian = self; }) != optNamesOf self.homeModules.default) "store-path hosts form options differ"
-        # drvPath baselines (plan 01)
+        # drvPath baselines (plan 01); default includes the CLI since plan 13-04, so these move whenever cli/shmulsidian.sh changes
         ++ lib.optionals (system == "x86_64-linux") (
-          opt (pkgsOf.default.drvPath != "/nix/store/sxb633g5wb17ssx5wqcf4y5w6qdh6wyd-shmulsidian-scripts.drv") "x86_64 default drvPath drifted from baseline"
+          opt (pkgsOf.default.drvPath != "/nix/store/pgpp47kmzsiskrq44md50lqhhwl77gyg-shmulsidian-scripts.drv") "x86_64 default drvPath drifted from baseline"
           ++ opt (pkgsOf.vault-mcp.drvPath != "/nix/store/n2b4m3y592913dbs0szmdv0am7dw3mkv-shmulsidian-mcp-0.1.0.drv") "x86_64 vault-mcp drvPath drifted from baseline")
         ++ lib.optionals (system == "aarch64-linux")
-          (opt (pkgsOf.default.drvPath != "/nix/store/yfvv2srsp5ga5k0k65rgkzxnf6h01v8i-shmulsidian-scripts.drv") "aarch64 default drvPath drifted from baseline")
+          (opt (pkgsOf.default.drvPath != "/nix/store/21kw25mwar77qqsv6rzvhy4hrvzhmkca-shmulsidian-scripts.drv") "aarch64 default drvPath drifted from baseline")
         # flake.lock must keep exactly the nixpkgs input and no more
         ++ (let lock = builtins.fromJSON (builtins.readFile ../flake.lock); in
           opt (lib.attrNames lock.nodes != [ "nixpkgs" "root" ]) "flake.lock gained nodes: ${toString (lib.attrNames lock.nodes)}")
