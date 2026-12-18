@@ -90,7 +90,15 @@
         }
       );
 
-      homeManagerModules.default = import ./home-manager.nix { shmulsidian = self; };
+      # `key` lets the module system dedup repeated imports: shmulcode and
+      # hermes-shmulsidian both import this module, so a configuration can pull
+      # it in twice. Anonymous function modules are NOT deduplicated, which
+      # fails with an option-redeclaration error. hosts may still call
+      # `import ./home-manager.nix { shmulsidian = ...; }` directly.
+      homeManagerModules.default = {
+        key = "shmulsidian-pack/home-manager";
+        imports = [ (import ./home-manager.nix { shmulsidian = self; }) ];
+      };
       homeModules.default = self.homeManagerModules.default;
 
       lib = {

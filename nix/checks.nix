@@ -215,6 +215,8 @@ let
           opt (lib.attrNames lock.nodes != [ "nixpkgs" "root" ]) "flake.lock gained nodes: ${toString (lib.attrNames lock.nodes)}")
       );
 
+      double-import = mkCheck pkgs "double-import" (import ../tests/compose/double-import.nix { inherit lib pkgs self system; });
+
       shmulsidian-module = mkCheck pkgs "shmulsidian-module" (matrix ++ controls);
 
       shmulsidian-mcp-config = mkCheck pkgs "shmulsidian-mcp-config" (
