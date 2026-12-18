@@ -119,3 +119,20 @@ bash tests/claude-probe.sh        # real claude coexistence probe, prints OK
 bash tests/compose/run.sh x86_64-linux   # composition sub-flake
 bash tests/privacy-scan.sh        # no personal data in tracked files
 ```
+
+## shmulsidian CLI
+
+The pack ships a `shmulsidian` command (included in `packages.<system>.default`
+and installed by `programs.shmulsidian.enable`). Full reference: `docs/cli.md`.
+
+```sh
+shmulsidian init <dir> --purpose personal|group|test [--git]
+shmulsidian import <src-vault> <dst-vault> [--apply] [--report FILE]
+```
+
+`shmulsidian init` scaffolds a vault with a README stating its purpose.
+`shmulsidian import` (alias `merge`) is a dry-run by default: it never
+overwrites or deletes, keeps conflicting notes as `name (imported-<src>).md`,
+imports every attachment, rewrites links, and refuses a dirty git destination
+unless `--allow-dirty`. See `docs/cli.md` for a dry-run recipe to try on your
+own vault.

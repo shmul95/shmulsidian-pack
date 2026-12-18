@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Phase 13: shmulsidian CLI
+
+- Added: `shmulsidian init` and `shmulsidian import|merge` (dry-run default, never overwrite, conflict naming, attachments, link rewriting), packaged as `packages.<system>.shmulsidian-cli` and included in `packages.default`; documented in `docs/cli.md`.
+- Added: cli tests, mutant negative controls, `cli/tools/docs-gate.sh`, flake checks `cli-tests`, `cli-no-python`, `cli-wiring`.
+
 ### Phase 11: pack alignment
 
 - Added: initial pack repository (fresh history) with `packages.default`, `packages.vault-mcp`, `packages.mcp-config`, `homeManagerModules.default`, `homeModules.default` alias, `lib.mkShmulsidianMcpConfig`.
